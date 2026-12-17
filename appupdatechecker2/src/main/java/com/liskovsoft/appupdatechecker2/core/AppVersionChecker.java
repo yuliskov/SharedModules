@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.net.Uri;
 import android.os.AsyncTask;
+import android.os.Build;
 
 import androidx.annotation.Nullable;
 
@@ -144,8 +145,10 @@ public class AppVersionChecker {
 
         final Uri[] downloadUrls;
 
-        if (mVersionInfo.has("downloadUrlList_" + DeviceHelpers.getPrimaryAbi())) {
-            JSONArray urls = mVersionInfo.getJSONArray("downloadUrlList_" + DeviceHelpers.getPrimaryAbi());
+        String abiUrlKey = selectAbiUrlKey(mVersionInfo,
+                Build.VERSION.SDK_INT >= 21 ? Build.SUPPORTED_ABIS : new String[]{DeviceHelpers.getPrimaryAbi()});
+        if (abiUrlKey != null) {
+            JSONArray urls = mVersionInfo.getJSONArray(abiUrlKey);
             downloadUrls = parse(urls);
         } else if (mVersionInfo.has("downloadUrlList")) {
             JSONArray urls = mVersionInfo.getJSONArray("downloadUrlList");
@@ -190,6 +193,17 @@ public class AppVersionChecker {
         }
 
         mListener.onChangelogReceived(false, latestVersionName, latestVersionNumber, changelog, downloadUrls);
+    }
+
+    private static String selectAbiUrlKey(JSONObject versionInfo, String[] supportedAbis) {
+        for (String abi : supportedAbis) {
+            String key = "downloadUrlList_" + abi;
+            JSONArray urls = versionInfo.optJSONArray(key);
+            if (urls != null && urls.length() > 0) {
+                return key;
+            }
+        }
+        return null;
     }
 
     private Uri[] parse(JSONArray urls) {
