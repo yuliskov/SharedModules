@@ -3,12 +3,14 @@ package com.liskovsoft.sharedutils.helpers;
 import android.Manifest;
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Build.VERSION;
+import android.os.Environment;
 import android.provider.Settings;
 import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
@@ -43,6 +45,14 @@ public class PermissionHelpers {
      * @param context to apply permissions to
      */
     public static void verifyStoragePermissions(Context context) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (!Environment.isExternalStorageManager() && context instanceof Activity) {
+                requestAllFilesAccess((Activity) context);
+            }
+            return;
+        }
+
+        // Old code
         requestPermissions(context, PERMISSIONS_STORAGE, REQUEST_EXTERNAL_STORAGE);
     }
 
@@ -67,6 +77,10 @@ public class PermissionHelpers {
      * @return whether permission already granted
      */
     public static boolean hasStoragePermissions(Context context) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return Environment.isExternalStorageManager();
+        }
+
         // Check if we have write permission
         return hasPermissions(context, PERMISSIONS_STORAGE);
     }
@@ -96,6 +110,32 @@ public class PermissionHelpers {
     }
 
     // Utils
+
+    // NOTE: don't forget to add to the app manifest (otherwise isExternalStorageManager() is always false):
+    // <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+    //     tools:ignore="ScopedStorage" />
+    // No callback. User must enable the switch manually. Re-check in onResume()
+    @TargetApi(30)
+    private static void requestAllFilesAccess(Activity activity) {
+        Uri packageUri = Uri.parse("package:" + activity.getApplicationContext().getPackageName());
+
+        if (startSettings(activity, new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri))) {
+            return;
+        }
+
+        // If this fails too, there is no settings screen (some TV firmwares). Fallback: adb
+        // adb shell appops set --uid <package> MANAGE_EXTERNAL_STORAGE allow
+        startSettings(activity, new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+    }
+
+    private static boolean startSettings(Activity activity, Intent intent) {
+        try {
+            activity.startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return false;
+        }
+    }
 
     /**
      * Shows permissions dialog<br/>
