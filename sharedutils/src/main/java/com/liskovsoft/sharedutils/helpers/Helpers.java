@@ -2441,4 +2441,13 @@ public final class Helpers {
 
         return false;
     }
+
+    public static String format(String format, Object... args) {
+        for (Object arg : args) {
+            if (arg == null) {
+                return "";
+            }
+        }
+        return String.format(format, args);
+    }
 }
