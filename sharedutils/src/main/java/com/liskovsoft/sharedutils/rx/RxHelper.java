@@ -1,9 +1,12 @@
 package com.liskovsoft.sharedutils.rx;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
+import com.liskovsoft.sharedutils.okhttp.RequestScope;
+
 import io.reactivex.Completable;
 import io.reactivex.Observable;
 import io.reactivex.ObservableEmitter;
@@ -24,6 +27,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -32,7 +36,12 @@ import java.util.concurrent.TimeUnit;
  */
 public class RxHelper {
     private static final String TAG = RxHelper.class.getSimpleName();
+    public static final String NULL_RESULT = "fromNullable result is null";
     private static @Nullable Scheduler sCachedScheduler;
+    /**
+     * Of the tasks the user waits on (see #fromCallableNow): a thread each, idle ones kept a minute
+     */
+    private static @Nullable Scheduler sNowScheduler;
 
     private static Scheduler getCachedScheduler() {
         if (sCachedScheduler == null) {
@@ -68,6 +77,17 @@ public class RxHelper {
         }
 
         return sCachedScheduler;
+    }
+
+    private static synchronized Scheduler getNowScheduler() {
+        if (sNowScheduler == null) {
+            // As Executors.newCachedThreadPool: no queue, a thread for each task that finds none idle. Disposed, a task is cancelled as
+            // the pool's are: its thread interrupted, its requests cancelled (see RequestScope).
+            ThreadPoolExecutor executor = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60L, TimeUnit.SECONDS, new SynchronousQueue<>());
+            sNowScheduler = Schedulers.from(executor);
+        }
+
+        return sNowScheduler;
     }
 
     public static void disposeActions(Disposable... actions) {
@@ -279,17 +299,51 @@ public class RxHelper {
     }
 
     public static <T> Observable<T> create(ObservableOnSubscribe<T> source) {
-        return setup(Observable.create(wrapOnSubscribe(source)));
+        // Of a task before on this pooled thread: a source that gives nothing says why of its own requests only (see NoResultReason)
+        return setup(createCancellable(source));
     }
 
     public static <T> Observable<T> createLong(ObservableOnSubscribe<T> source) {
-        return setupLong(Observable.create(wrapOnSubscribe(source)));
+        return setupLong(createCancellable(source));
+    }
+
+    /**
+     * Disposing cancels the requests the source makes (see RequestScope).
+     * The interrupt of a dispose doesn't reach a request that waits on a connect: it holds the thread to the timeout.
+     */
+    private static <T> Observable<T> createCancellable(ObservableOnSubscribe<T> source) {
+        return Observable.defer(() -> {
+            RequestScope scope = new RequestScope();
+            return Observable.create(wrapOnSubscribe(source, scope)).doOnDispose(scope::cancel);
+        });
     }
 
     public static <T> Observable<T> fromCallable(Callable<T> callback) {
         // NOTE: In stock implementation Unhandled NPE crash will happen if callable returns null
         //return setup(Observable.fromCallable(callback));
         return fromNullable(callback);
+    }
+
+    /**
+     * As {@link #fromCallable}, on a thread of its own: a task the user waits on (e.g. the formats of the video opened) doesn't queue
+     * behind the pool's others. The pool takes 4 at a time on most devices and 16 more before it grows: a video opened as the app
+     * started waited 7.4-13.4 s for one of its threads before its fetch began (CGHFJ3BZ).
+     */
+    public static <T> Observable<T> fromCallableNow(Callable<T> callback) {
+        return fromCallableNow(callback, AndroidSchedulers.mainThread());
+    }
+
+    /**
+     * As {@link #fromCallableNow(Callable)}, given where the caller says
+     *
+     * @param deliverOn null: on the task's own thread, for the caller to bring it where it's wanted (e.g. the front of the main
+     *                  thread's queue, rather than its end)
+     */
+    public static <T> Observable<T> fromCallableNow(Callable<T> callback, @Nullable Scheduler deliverOn) {
+        Observable<T> observable = createCancellable(nullableSource(callback))
+                .subscribeOn(getNowScheduler());
+
+        return deliverOn != null ? observable.observeOn(deliverOn) : observable;
     }
 
     @SafeVarargs
@@ -309,7 +363,11 @@ public class RxHelper {
     }
 
     private static <T> Observable<T> fromNullable(Callable<T> callback) {
-        return create(emitter -> {
+        return create(nullableSource(callback));
+    }
+
+    private static <T> ObservableOnSubscribe<T> nullableSource(Callable<T> callback) {
+        return emitter -> {
             T result = callback.call();
 
             if (result != null) {
@@ -318,10 +376,10 @@ public class RxHelper {
             } else {
                 // Be aware of OnErrorNotImplementedException exception if error handler not implemented!
                 // Essential part to notify about problems. Don't remove!
-                onError(emitter, "fromNullable result is null");
-                Log.e(TAG, "fromNullable result is null");
+                onError(emitter, NULL_RESULT);
+                Log.e(TAG, NULL_RESULT);
             }
-        });
+        };
     }
 
     @SafeVarargs
@@ -390,8 +448,10 @@ public class RxHelper {
      * Catch errors thrown after Observer is disposed.
      * Such errors cannot be caught anywhere else.
      */
-    private static <T> ObservableOnSubscribe<T> wrapOnSubscribe(ObservableOnSubscribe<T> source) {
+    private static <T> ObservableOnSubscribe<T> wrapOnSubscribe(ObservableOnSubscribe<T> source, @NonNull RequestScope scope) {
         return emitter -> {
+            RequestScope previous = scope.enter();
+
             try {
                 source.subscribe(emitter);
             } catch (Exception e) {
@@ -405,6 +465,8 @@ public class RxHelper {
                 } else {
                     throw e;
                 }
+            } finally {
+                scope.exit(previous);
             }
         };
     }

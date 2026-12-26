@@ -5,6 +5,7 @@ import com.liskovsoft.sharedutils.BuildConfig;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.sharedutils.okhttp.interceptors.RateLimitInterceptor;
+import com.liskovsoft.sharedutils.okhttp.interceptors.RequestScopeInterceptor;
 import com.liskovsoft.sharedutils.okhttp.interceptors.UnzippingInterceptor;
 import com.liskovsoft.sharedutils.prefs.GlobalPreferences;
 import com.localebro.okhttpprofiler.OkHttpProfilerInterceptor;
@@ -284,11 +285,16 @@ final class OkHttpCommons {
                     break;
             }
         }
-        setupProxy(okBuilder); // proxy configured in system props
+        // Resolves the proxy host on the caller's thread: the client is first made on the main thread at startup (NetworkOnMainThreadException).
+        // It also freezes the proxy for the client's lifetime. OkHttp's default ProxySelector reads the same system props at each connection.
+        //setupProxy(okBuilder); // proxy configured in system props
+        // The proxy's login, from the same system props (OkHttp doesn't ask java.net.Authenticator for an HTTP proxy's)
+        okBuilder.proxyAuthenticator(ProxyAuthenticator.INSTANCE);
         setupConnectionFix(okBuilder);
         setupConnectionParams(okBuilder);
         configureToIgnoreCertificate(okBuilder);
         fixStreamResetError(okBuilder); // Should I move the line to Retrofit utils?
+        enableRequestScope(okBuilder);
         enableDecompression(okBuilder);
         //enableRateLimiter(okBuilder)
 
@@ -302,6 +308,13 @@ final class OkHttpCommons {
         // Disable cache (could help with dlfree error on Eltex)
         // Spoiler: no this won't help with dlfree error on Eltex
         okBuilder.cache(null);
+    }
+
+    /**
+     * Disposing an RxHelper task cancels its calls (see RequestScope)
+     */
+    private static void enableRequestScope(OkHttpClient.Builder builder) {
+        builder.addInterceptor(new RequestScopeInterceptor());
     }
 
     /**
