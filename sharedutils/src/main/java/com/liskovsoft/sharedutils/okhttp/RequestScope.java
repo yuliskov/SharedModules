@@ -53,6 +53,10 @@ public final class RequestScope {
         }
     }
 
+    public synchronized void remove(Call call) {
+        mCalls.remove(call);
+    }
+
     /**
      * A call made after the cancel is cancelled at once
      */
