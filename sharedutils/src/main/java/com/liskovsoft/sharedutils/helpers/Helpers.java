@@ -107,6 +107,7 @@ public final class Helpers {
     public static final String SPEAKER = "\uD83D\uDD08";
     //public static final String HOURGLASS = "⌛";
     public static final String HOURGLASS = "\u231B";
+    public static final String SPEECH_BALLOON = "\uD83D\uDCAC";
 
     /**
      * Simple wildcard matching routine. Implemented without regex. So you may expect huge performance boost.
