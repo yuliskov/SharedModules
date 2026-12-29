@@ -15,6 +15,8 @@ public class UrlEncodedQueryString implements UrlQueryString {
     @Nullable
     private UrlEncodedQueryStringBase mQueryString;
     private String mUrl;
+    @Nullable
+    private String mEncodedUrl;
 
     private UrlEncodedQueryString(String url) {
         if (url == null) {
@@ -65,9 +67,10 @@ public class UrlEncodedQueryString implements UrlQueryString {
     }
 
     @Override
-    public void remove(String key) {
+    public synchronized void remove(String key) {
         if (mQueryString != null) {
             mQueryString.remove(key);
+            mEncodedUrl = null;
         }
     }
 
@@ -83,9 +86,10 @@ public class UrlEncodedQueryString implements UrlQueryString {
     }
 
     @Override
-    public void set(String key, String value) {
+    public synchronized void set(String key, String value) {
         if (mQueryString != null) {
             mQueryString.set(key, value);
+            mEncodedUrl = null;
         }
     }
 
@@ -101,12 +105,15 @@ public class UrlEncodedQueryString implements UrlQueryString {
 
     @NonNull
     @Override
-    public String toString() {
+    public synchronized String toString() {
         if (mQueryString == null) {
             return mUrl != null ? mUrl : "";
         }
 
-        return mQueryPrefix != null ? String.format("%s?%s", mQueryPrefix, mQueryString) : mQueryString.toString();
+        if (mEncodedUrl == null) {
+            mEncodedUrl = mQueryPrefix != null ? mQueryPrefix + "?" + mQueryString : mQueryString.toString();
+        }
+        return mEncodedUrl;
     }
 
     /**
