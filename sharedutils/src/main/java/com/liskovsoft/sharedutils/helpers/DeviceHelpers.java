@@ -1,16 +1,23 @@
 package com.liskovsoft.sharedutils.helpers;
 
+import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.app.ActivityManager;
+import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecInfo.CodecCapabilities;
 import android.media.MediaCodecList;
 import android.os.Build;
 import android.os.Build.VERSION;
 import android.provider.Settings;
+import android.util.DisplayMetrics;
 import android.util.Range;
 import android.util.TypedValue;
 import android.view.KeyEvent;
+import android.view.WindowManager.LayoutParams;
 import android.webkit.CookieManager;
 
 import androidx.annotation.Dimension;
@@ -29,6 +36,8 @@ public final class DeviceHelpers {
     private static int sVP9MaxHeight;
     private static int sAV1MaxHeight;
     private static long sCachedRamSize = -1;
+    private static Boolean sIsAndroidAuto;
+    private static Boolean sIsAmazonFireTVDevice;
 
     /**
      * <p>The app version code that corresponds to the last update
@@ -406,5 +415,230 @@ public final class DeviceHelpers {
         sCachedRamSize = result;
 
         return result;
+    }
+
+    public static String getDeviceName() {
+        return String.format("%s (%s)", Build.MODEL, Build.PRODUCT);
+    }
+
+    /**
+     * Crashlytics shows manufacturer first and then model.<br/>
+     * E.g. Cvte/Smart, Google/Aosp TV On X86<br/>
+     * NOTE: the result format is reversed. E.g. Smart (Cvte), Aosp TV On X86 (Google), 4S806_Z51S1 (Panasonic)
+     */
+    public static String getCrashlyticsDeviceName() {
+        return String.format("%s (%s)", Build.MODEL, Build.MANUFACTURER);
+    }
+
+    /**
+     * Source: https://stackoverflow.com/questions/16704597/how-do-you-get-the-user-defined-device-name-in-android
+     */
+    public static String getUserDeviceName(Context context) {
+        // 1) No need special permissions
+        String bluetoothName = getSystemString(context, "bluetooth_name");
+
+        if (bluetoothName == null) {
+            // 2) No need special permissions
+            bluetoothName = getSecureString(context, "bluetooth_name");
+
+            if (bluetoothName == null) {
+                // 3) Require permission
+                bluetoothName = getBluetoothAdapterName();
+
+                if (bluetoothName == null) {
+                    // 4)
+                    bluetoothName = getSystemString(context, "device_name");
+
+                    if (bluetoothName == null) {
+                        // 5)
+                        bluetoothName = getSecureString(context, "lock_screen_owner_info");
+                    }
+                }
+            }
+        }
+
+        // Revert to device name if needed
+        return bluetoothName != null ? bluetoothName : Build.MODEL;
+    }
+
+    private static String getSystemString(Context context, String keyName) {
+        String result = null;
+
+        try {
+            result = Settings.System.getString(context.getContentResolver(), keyName);
+        } catch (SecurityException ignored) {}
+
+        return result;
+    }
+
+    private static String getSecureString(Context context, String keyName) {
+        String result = null;
+
+        try {
+            result = Settings.Secure.getString(context.getContentResolver(), keyName);
+        } catch (SecurityException ignored) {}
+
+        return result;
+    }
+
+    @SuppressLint("MissingPermission")
+    private static String getBluetoothAdapterName() {
+        BluetoothAdapter myDevice = BluetoothAdapter.getDefaultAdapter();
+
+        if (myDevice == null) {
+            return null;
+        }
+
+        String result = null;
+
+        try {
+            result = myDevice.getName();
+        } catch (SecurityException ignored) {}
+
+        return result;
+    }
+
+    public static String getAndroidVersion() {
+        String release = Build.VERSION.RELEASE;
+        int sdkVersion = Build.VERSION.SDK_INT;
+        return release + " (" + sdkVersion +")";
+    }
+
+    public static int getDeviceDpi(Context context) {
+        int dpi = 0;
+
+        if (context != null && context.getResources() != null) {
+            DisplayMetrics displayMetrics = context.getResources().getDisplayMetrics();
+            dpi = displayMetrics != null ? displayMetrics.densityDpi : 0;
+        }
+
+        return dpi;
+    }
+
+    public static boolean deviceMatch(String[] devicesToProcess) {
+        String thisDeviceName = getDeviceName();
+        for (String deviceName : devicesToProcess) {
+            boolean match = Helpers.matchSubstrNoCase(thisDeviceName, deviceName);
+            if (match) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isMicAvailable(Context context) {
+        PackageManager pm = context.getPackageManager();
+
+        boolean isMicAvail = pm.hasSystemFeature(PackageManager.FEATURE_MICROPHONE);
+
+        //boolean isLeanback = false;
+        //
+        //if (VERSION.SDK_INT >= 21) {
+        //    // Android TV user likely have mics
+        //    isLeanback = isAndroidTV(context) || isAmazonFireTVDevice();
+        //}
+
+        return isMicAvail || VERSION.SDK_INT >= 21;
+    }
+
+    public static boolean isGenymotion() {
+        String deviceName = getDeviceName();
+
+        return deviceName.contains("(vbox86p)");
+    }
+
+    public static boolean isAndroidAuto() {
+        if (sIsAndroidAuto != null) {
+            return sIsAndroidAuto;
+        }
+
+        sIsAndroidAuto = Helpers.equalsAny(getDeviceName(), "rkpx3 (rkpx3)");
+
+        return sIsAndroidAuto;
+    }
+
+    /**
+     * Utility method to check if device is Amazon Fire TV device
+     * @return {@code true} true if device is Amazon Fire TV device.
+     */
+    public static boolean isAmazonFireTVDevice() {
+        if (sIsAmazonFireTVDevice != null) {
+            return sIsAmazonFireTVDevice;
+        }
+
+        String deviceName = Build.MODEL;
+        String manufacturerName = Build.MANUFACTURER;
+        sIsAmazonFireTVDevice = (deviceName.startsWith("AFT")
+                && "Amazon".equalsIgnoreCase(manufacturerName));
+
+        return sIsAmazonFireTVDevice;
+    }
+
+    public static boolean isPictureInPictureSupported(Context context) {
+        if (context == null) {
+            return false;
+        }
+
+        return VERSION.SDK_INT >= 24 && context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    public static boolean isTouchSupported(Context context) {
+        if (context == null) {
+            return false;
+        }
+
+        return context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+    }
+
+    public static void enableScreensaver(Activity context) {
+        if (context == null) {
+            return;
+        }
+
+        context.runOnUiThread(() -> context.getWindow().clearFlags(LayoutParams.FLAG_KEEP_SCREEN_ON));
+    }
+
+    public static void disableScreensaver(Activity context) {
+        if (context == null) {
+            return;
+        }
+
+        context.runOnUiThread(() -> {
+            try {
+                context.getWindow().addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } catch (ArrayIndexOutOfBoundsException e) { // A rare unknown crash (length=0; index=16)
+                e.printStackTrace();
+            }
+        });
+    }
+
+    /**
+     * Don't work. Maybe need WRITE_SETTINGS permission?
+     */
+    public static void setBrightness(Activity context, float level) {
+        if (context == null) {
+            return;
+        }
+
+        context.runOnUiThread(() -> {
+            LayoutParams layoutParams = context.getWindow().getAttributes();
+            layoutParams.screenBrightness = level;
+            context.getWindow().setAttributes(layoutParams);
+        });
+    }
+
+    public static void enableButtonSounds(Context context, boolean enable) {
+        AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        audioManager.setStreamMute(AudioManager.STREAM_SYSTEM, !enable);
+    }
+
+    /**
+     * Get a MemoryInfo object for the device's current memory status.
+     */
+    public static ActivityManager.MemoryInfo getAvailableMemory(Context ctx) {
+        ActivityManager activityManager = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
+        activityManager.getMemoryInfo(memoryInfo);
+        return memoryInfo;
     }
 }

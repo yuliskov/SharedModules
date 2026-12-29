@@ -1,22 +1,32 @@
 package com.liskovsoft.sharedutils.helpers;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.pm.ProviderInfo;
+import android.content.pm.ResolveInfo;
 import android.content.res.Resources.NotFoundException;
+import android.net.Uri;
 import android.os.Build.VERSION;
 
+import androidx.annotation.Nullable;
+
 import com.liskovsoft.sharedutils.mylogger.Log;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class AppInfoHelpers {
     private static final String TAG = AppInfoHelpers.class.getSimpleName();
     private static int sRealSdkVersion = -1;
+    private static Boolean sIsAndroidTVLauncher;
 
     public static String getAppVersion(Context context) {
         return formatAppVersion(getAppVersionName(context), getActivityLabel(context));
@@ -180,5 +190,163 @@ public class AppInfoHelpers {
         }
 
         return sRealSdkVersion;
+    }
+
+    /**
+     * Check that the app could be easily uninstalled without root.
+     */
+    public static boolean isUserApp(PackageInfo info) {
+        if (info != null && info.applicationInfo != null) {
+            ApplicationInfo ai = info.applicationInfo;
+            int mask = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
+            return (ai.flags & mask) == 0;
+        }
+
+        return false;
+    }
+
+    /**
+     * Find all packages starting for specified name
+     * @param context ctx
+     * @param pkgPrefix starts with
+     * @return packages or empty list if not found
+     */
+    public static List<String> findPackagesByPrefix(Context context, String pkgPrefix) {
+        List<String> pkgNames = new ArrayList<>();
+
+        for (ApplicationInfo info : getInstalledPackages(context)) {
+            if (info.packageName != null && info.packageName.startsWith(pkgPrefix)) {
+                pkgNames.add(info.packageName);
+            }
+        }
+
+        return pkgNames;
+    }
+
+    private static boolean isPackageExists(Context context, String pkgName) {
+        PackageInfo packageInfo = getPackageInfo(context, pkgName);
+
+        return packageInfo != null;
+    }
+
+    private static int getPackageVersionCode(Context context, String pkgName) {
+        PackageInfo packageInfo = getPackageInfo(context, pkgName);
+        return packageInfo != null ? packageInfo.versionCode : -1;
+    }
+
+    @Nullable
+    private static PackageInfo getPackageInfo(Context context, String pkgName) {
+        PackageManager manager = context.getPackageManager();
+        PackageInfo packageInfo = null;
+
+        try {
+            packageInfo = manager.getPackageInfo(pkgName, PackageManager.GET_META_DATA);
+        } catch (NameNotFoundException e) {
+            // NOP
+        }
+
+        return packageInfo;
+    }
+
+    public static void removePackage(Context context, String pkgName) {
+        Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE);
+        intent.setData(Uri.parse("package:" + pkgName));
+        context.startActivity(intent);
+    }
+
+    public static void removePackageAndGetResult(Activity context, String pkgName) {
+        Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE);
+        intent.setData(Uri.parse("package:" + pkgName));
+        context.startActivityForResult(intent, Helpers.REMOVE_PACKAGE_CODE);
+    }
+
+    // NOTE: as of Oreo you must also add the REQUEST_INSTALL_PACKAGES permission to your manifest. Otherwise it just silently fails
+    public static void installPackage(Context context, String packagePath) {
+        if (packagePath == null || context == null) {
+            return;
+        }
+
+        Uri file = FileHelpers.getFileUri(context, packagePath);
+
+        if (file == null) {
+            return;
+        }
+
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(file, "application/vnd.android.package-archive");
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION); // without this flag android returned a intent error!
+
+        try {
+            context.getApplicationContext().startActivity(intent);
+        } catch (ActivityNotFoundException | NullPointerException e) {
+            // NullPointerException: Attempt to get length of null array
+            e.printStackTrace();
+        }
+    }
+
+    public static List<ApplicationInfo> getInstalledPackages(Context context) {
+        final PackageManager pm = context.getPackageManager();
+        //get a list of installed apps.
+
+        return pm.getInstalledApplications(PackageManager.GET_META_DATA);
+    }
+
+    public static List<String> getInstalledPackagesWithMainActivity(Context context) {
+        Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
+        mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> pkgAppsList = context.getPackageManager().queryIntentActivities(mainIntent, 0);
+        List<String> result = new ArrayList<>();
+        for (ResolveInfo info : pkgAppsList) {
+            result.add(info.activityInfo.packageName);
+        }
+
+        return result;
+    }
+
+    public static boolean isAndroidTV(Context context) {
+        PackageManager pm = context.getPackageManager();
+
+        if (VERSION.SDK_INT <= 21) {
+            return false;
+        }
+
+        return (pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+                || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK));
+    }
+
+    public static boolean isAndroidTVLauncher(Context context) {
+        if (sIsAndroidTVLauncher != null) {
+            return sIsAndroidTVLauncher;
+        }
+
+        sIsAndroidTVLauncher =
+                isPackageExists(context, "com.amazon.tv.leanbacklauncher") // port of the official Android TV launcher (https://github.com/tsynik/LeanbackLauncher)
+                        ||  isPackageExists(context, "com.google.android.leanbacklauncher")
+                        ||  isPackageExists(context, "com.google.android.tvlauncher") // Android TV 10
+                        ||  isPackageExists(context, "com.google.android.apps.tv.launcherx") // Google TV Home
+                        ||  isPackageExists(context, "com.spocky.projengmenu") // Projectivity launcher
+                        ||  isPackageExists(context, "com.tv.leanback.launcher"); // custom vendor tv launcher
+
+        return sIsAndroidTVLauncher;
+    }
+
+    public static boolean isGoogleTVLauncher(Context context) {
+        String pkgName = "com.google.android.apps.tv.launcherx";
+        //int pkgVersionCode = 413515; // 557827
+        //return isPackageExists(context, pkgName) && getPackageVersionCode(context, pkgName) >= pkgVersionCode;
+        return isPackageExists(context, pkgName);
+    }
+
+    //public static boolean isAndroidTVRecommendations(Context context) {
+    //    return isPackageExists(context, "com.google.android.leanbacklauncher.recommendations");
+    //}
+
+    public static boolean isATVChannelsSupported(Context context) {
+        return VERSION.SDK_INT >= 26 && isAndroidTVLauncher(context);
+    }
+
+    public static boolean isATVRecommendationsSupported(Context context) {
+        boolean isApiSupported = VERSION.SDK_INT >= 21 && VERSION.SDK_INT < 26;
+        return isApiSupported && (isAndroidTVLauncher(context) || DeviceHelpers.isAmazonFireTVDevice());
     }
 }

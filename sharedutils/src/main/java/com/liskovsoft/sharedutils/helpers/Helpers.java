@@ -3,29 +3,23 @@ package com.liskovsoft.sharedutils.helpers;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.bluetooth.BluetoothAdapter;
-import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Point;
-import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Build.VERSION;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Patterns;
 import android.util.TypedValue;
@@ -95,9 +89,6 @@ public final class Helpers {
     private static final String OBJ_DELIM = "&vi;";
     private static final Pattern URL_PREFIX = Pattern.compile("^[a-z.]+://.+$");
     private static Random sRandom;
-    private static Boolean sIsAndroidTVLauncher;
-    private static Boolean sIsAmazonFireTVDevice;
-    private static Boolean sIsAndroidAuto;
     // https://unicode-table.com/en/
     // https://www.compart.com/en/unicode/
     public static final String THUMB_UP = "\uD83D\uDC4D";
@@ -152,8 +143,12 @@ public final class Helpers {
         }
     }
 
+    public static String getCurrentTime() {
+        return new SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.US).format(new Date());
+    }
+
     public static String getDeviceName() {
-        return String.format("%s (%s)", Build.MODEL, Build.PRODUCT);
+        return DeviceHelpers.getDeviceName();
     }
 
     /**
@@ -162,113 +157,66 @@ public final class Helpers {
      * NOTE: the result format is reversed. E.g. Smart (Cvte), Aosp TV On X86 (Google), 4S806_Z51S1 (Panasonic)
      */
     public static String getCrashlyticsDeviceName() {
-        return String.format("%s (%s)", Build.MODEL, Build.MANUFACTURER);
+        return DeviceHelpers.getCrashlyticsDeviceName();
     }
 
     /**
      * Source: https://stackoverflow.com/questions/16704597/how-do-you-get-the-user-defined-device-name-in-android
      */
     public static String getUserDeviceName(Context context) {
-        // 1) No need special permissions
-        String bluetoothName = getSystemString(context, "bluetooth_name");
-
-        if (bluetoothName == null) {
-            // 2) No need special permissions
-            bluetoothName = getSecureString(context, "bluetooth_name");
-
-            if (bluetoothName == null) {
-                // 3) Require permission
-                bluetoothName = getBluetoothAdapterName();
-
-                if (bluetoothName == null) {
-                    // 4)
-                    bluetoothName = getSystemString(context, "device_name");
-
-                    if (bluetoothName == null) {
-                        // 5)
-                        bluetoothName = getSecureString(context, "lock_screen_owner_info");
-                    }
-                }
-            }
-        }
-
-        // Revert to device name if needed
-        return bluetoothName != null ? bluetoothName : Build.MODEL;
-    }
-
-    private static String getSystemString(Context context, String keyName) {
-        String result = null;
-
-        try {
-            result = Settings.System.getString(context.getContentResolver(), keyName);
-        } catch (SecurityException ignored) {}
-
-        return result;
-    }
-
-    private static String getSecureString(Context context, String keyName) {
-        String result = null;
-
-        try {
-            result = Settings.Secure.getString(context.getContentResolver(), keyName);
-        } catch (SecurityException ignored) {}
-
-        return result;
-    }
-
-    @SuppressLint("MissingPermission")
-    private static String getBluetoothAdapterName() {
-        BluetoothAdapter myDevice = BluetoothAdapter.getDefaultAdapter();
-
-        if (myDevice == null) {
-            return null;
-        }
-
-        String result = null;
-
-        try {
-            result = myDevice.getName();
-        } catch (SecurityException ignored) {}
-
-        return result;
+        return DeviceHelpers.getUserDeviceName(context);
     }
 
     public static String getAndroidVersion() {
-        String release = Build.VERSION.RELEASE;
-        int sdkVersion = Build.VERSION.SDK_INT;
-        return release + " (" + sdkVersion +")";
+        return DeviceHelpers.getAndroidVersion();
     }
 
     public static int getDeviceDpi(Context context) {
-        int dpi = 0;
-
-        if (context != null && context.getResources() != null) {
-            DisplayMetrics displayMetrics = context.getResources().getDisplayMetrics();
-            dpi = displayMetrics != null ? displayMetrics.densityDpi : 0;
-        }
-
-        return dpi;
+        return DeviceHelpers.getDeviceDpi(context);
     }
 
-    public static String getCurrentTime() {
-        return new SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.US).format(new Date());
+    public static boolean isAndroidTVLauncher(Context context) {
+        return AppInfoHelpers.isAndroidTVLauncher(context);
+    }
+
+    public static boolean isGoogleTVLauncher(Context context) {
+        return AppInfoHelpers.isGoogleTVLauncher(context);
+    }
+
+    public static boolean isATVChannelsSupported(Context context) {
+        return AppInfoHelpers.isATVChannelsSupported(context);
+    }
+
+    public static boolean isATVRecommendationsSupported(Context context) {
+        return AppInfoHelpers.isATVRecommendationsSupported(context);
+    }
+
+    public static boolean isPictureInPictureSupported(Context context) {
+        return DeviceHelpers.isPictureInPictureSupported(context);
+    }
+
+    public static boolean isTouchSupported(Context context) {
+        return DeviceHelpers.isTouchSupported(context);
+    }
+
+    public static boolean isAndroidTV(Context context) {
+        return AppInfoHelpers.isAndroidTV(context);
     }
 
     public static boolean isGenymotion() {
-        String deviceName = getDeviceName();
-
-        return deviceName.contains("(vbox86p)");
+        return DeviceHelpers.isGenymotion();
     }
 
-    public static boolean deviceMatch(String[] devicesToProcess) {
-        String thisDeviceName = Helpers.getDeviceName();
-        for (String deviceName : devicesToProcess) {
-            boolean match = matchSubstrNoCase(thisDeviceName, deviceName);
-            if (match) {
-                return true;
-            }
-        }
-        return false;
+    public static boolean isAndroidAuto() {
+        return DeviceHelpers.isAndroidAuto();
+    }
+
+    /**
+     * Utility method to check if device is Amazon Fire TV device
+     * @return {@code true} true if device is Amazon Fire TV device.
+     */
+    public static boolean isAmazonFireTVDevice() {
+        return DeviceHelpers.isAmazonFireTVDevice();
     }
 
     public static String toString(Throwable ex) {
@@ -510,94 +458,6 @@ public final class Helpers {
         }
 
         return false;
-    }
-
-    public static boolean isMicAvailable(Context context) {
-        PackageManager pm = context.getPackageManager();
-
-        boolean isMicAvail = pm.hasSystemFeature(PackageManager.FEATURE_MICROPHONE);
-
-        //boolean isLeanback = false;
-        //
-        //if (VERSION.SDK_INT >= 21) {
-        //    // Android TV user likely have mics
-        //    isLeanback = isAndroidTV(context) || isAmazonFireTVDevice();
-        //}
-
-        return isMicAvail || VERSION.SDK_INT >= 21;
-    }
-
-    public static boolean isAndroidTVLauncher(Context context) {
-        if (sIsAndroidTVLauncher != null) {
-            return sIsAndroidTVLauncher;
-        }
-
-        sIsAndroidTVLauncher =
-                isPackageExists(context, "com.amazon.tv.leanbacklauncher") // port of the official Android TV launcher (https://github.com/tsynik/LeanbackLauncher)
-            ||  isPackageExists(context, "com.google.android.leanbacklauncher")
-            ||  isPackageExists(context, "com.google.android.tvlauncher") // Android TV 10
-            ||  isPackageExists(context, "com.google.android.apps.tv.launcherx") // Google TV Home
-            ||  isPackageExists(context, "com.spocky.projengmenu") // Projectivity launcher
-            ||  isPackageExists(context, "com.tv.leanback.launcher"); // custom vendor tv launcher
-
-        return sIsAndroidTVLauncher;
-    }
-
-    public static boolean isGoogleTVLauncher(Context context) {
-        String pkgName = "com.google.android.apps.tv.launcherx";
-        //int pkgVersionCode = 413515; // 557827
-        //return isPackageExists(context, pkgName) && getPackageVersionCode(context, pkgName) >= pkgVersionCode;
-        return isPackageExists(context, pkgName);
-    }
-
-    //public static boolean isAndroidTVRecommendations(Context context) {
-    //    return isPackageExists(context, "com.google.android.leanbacklauncher.recommendations");
-    //}
-
-    public static boolean isATVChannelsSupported(Context context) {
-        return VERSION.SDK_INT >= 26 && isAndroidTVLauncher(context);
-    }
-
-    public static boolean isATVRecommendationsSupported(Context context) {
-        boolean isApiSupported = VERSION.SDK_INT >= 21 && VERSION.SDK_INT < 26;
-        return isApiSupported && (isAndroidTVLauncher(context) || isAmazonFireTVDevice());
-    }
-
-    public static boolean isPictureInPictureSupported(Context context) {
-        if (context == null) {
-            return false;
-        }
-
-        return VERSION.SDK_INT >= 24 && context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
-    }
-
-    public static boolean isTouchSupported(Context context) {
-        if (context == null) {
-            return false;
-        }
-
-        return context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
-    }
-
-    public static boolean isAndroidTV(Context context) {
-        PackageManager pm = context.getPackageManager();
-
-        if (VERSION.SDK_INT <= 21) {
-            return false;
-        }
-
-        return (pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
-                || pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK));
-    }
-
-    public static boolean isAndroidAuto() {
-        if (sIsAndroidAuto != null) {
-            return sIsAndroidAuto;
-        }
-
-        sIsAndroidAuto = Helpers.equalsAny(Helpers.getDeviceName(), "rkpx3 (rkpx3)");
-
-        return sIsAndroidAuto;
     }
 
     public static String findFirst(String input, Pattern pattern) {
@@ -857,11 +717,6 @@ public final class Helpers {
         return new BufferedReader(new InputStreamReader(process.getInputStream()));
     }
 
-    public static void enableButtonSounds(Context context, boolean enable) {
-        AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-        audioManager.setStreamMute(AudioManager.STREAM_SYSTEM, !enable);
-    }
-
     /**
      * Find all packages starting for specified name
      * @param context ctx
@@ -869,95 +724,28 @@ public final class Helpers {
      * @return packages or empty list if not found
      */
     public static List<String> findPackagesByPrefix(Context context, String pkgPrefix) {
-        List<String> pkgNames = new ArrayList<>();
-
-        for (ApplicationInfo info : getInstalledPackages(context)) {
-            if (info.packageName != null && info.packageName.startsWith(pkgPrefix)) {
-                pkgNames.add(info.packageName);
-            }
-        }
-
-        return pkgNames;
-    }
-
-    private static boolean isPackageExists(Context context, String pkgName) {
-        PackageInfo packageInfo = getPackageInfo(context, pkgName);
-
-        return packageInfo != null;
-    }
-
-    private static int getPackageVersionCode(Context context, String pkgName) {
-        PackageInfo packageInfo = getPackageInfo(context, pkgName);
-        return packageInfo != null ? packageInfo.versionCode : -1;
-    }
-
-    @Nullable
-    private static PackageInfo getPackageInfo(Context context, String pkgName) {
-        PackageManager manager = context.getPackageManager();
-        PackageInfo packageInfo = null;
-
-        try {
-            packageInfo = manager.getPackageInfo(pkgName, PackageManager.GET_META_DATA);
-        } catch (NameNotFoundException e) {
-            // NOP
-        }
-
-        return packageInfo;
+        return AppInfoHelpers.findPackagesByPrefix(context, pkgPrefix);
     }
 
     public static void removePackage(Context context, String pkgName) {
-        Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE);
-        intent.setData(Uri.parse("package:" + pkgName));
-        context.startActivity(intent);
+        AppInfoHelpers.removePackage(context, pkgName);
     }
 
     public static void removePackageAndGetResult(Activity context, String pkgName) {
-        Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE);
-        intent.setData(Uri.parse("package:" + pkgName));
-        context.startActivityForResult(intent, REMOVE_PACKAGE_CODE);
+        AppInfoHelpers.removePackageAndGetResult(context, pkgName);
     }
 
     // NOTE: as of Oreo you must also add the REQUEST_INSTALL_PACKAGES permission to your manifest. Otherwise it just silently fails
     public static void installPackage(Context context, String packagePath) {
-        if (packagePath == null || context == null) {
-            return;
-        }
-
-        Uri file = FileHelpers.getFileUri(context, packagePath);
-
-        if (file == null) {
-            return;
-        }
-
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(file, "application/vnd.android.package-archive");
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION); // without this flag android returned a intent error!
-
-        try {
-            context.getApplicationContext().startActivity(intent);
-        } catch (ActivityNotFoundException | NullPointerException e) {
-            // NullPointerException: Attempt to get length of null array
-            e.printStackTrace();
-        }
+        AppInfoHelpers.installPackage(context, packagePath);
     }
 
     public static List<ApplicationInfo> getInstalledPackages(Context context) {
-        final PackageManager pm = context.getPackageManager();
-        //get a list of installed apps.
-
-        return pm.getInstalledApplications(PackageManager.GET_META_DATA);
+        return AppInfoHelpers.getInstalledPackages(context);
     }
 
     public static List<String> getInstalledPackagesWithMainActivity(Context context) {
-        Intent mainIntent = new Intent(Intent.ACTION_MAIN, null);
-        mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> pkgAppsList = context.getPackageManager().queryIntentActivities(mainIntent, 0);
-        List<String> result = new ArrayList<>();
-        for (ResolveInfo info : pkgAppsList) {
-            result.add(info.activityInfo.packageName);
-        }
-
-        return result;
+        return AppInfoHelpers.getInstalledPackagesWithMainActivity(context);
     }
 
     public static boolean isEmpty(Intent intent) {
@@ -1005,57 +793,11 @@ public final class Helpers {
     }
 
     public static void enableScreensaver(Activity context) {
-        if (context == null) {
-            return;
-        }
-
-        context.runOnUiThread(() -> context.getWindow().clearFlags(LayoutParams.FLAG_KEEP_SCREEN_ON));
+        DeviceHelpers.enableScreensaver(context);
     }
 
     public static void disableScreensaver(Activity context) {
-        if (context == null) {
-            return;
-        }
-
-        context.runOnUiThread(() -> {
-            try {
-                context.getWindow().addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON);
-            } catch (ArrayIndexOutOfBoundsException e) { // A rare unknown crash (length=0; index=16)
-                e.printStackTrace();
-            }
-        });
-    }
-
-    /**
-     * Don't work. Maybe need WRITE_SETTINGS permission?
-     */
-    public static void setBrightness(Activity context, float level) {
-        if (context == null) {
-            return;
-        }
-
-        context.runOnUiThread(() -> {
-            LayoutParams layoutParams = context.getWindow().getAttributes();
-            layoutParams.screenBrightness = level;
-            context.getWindow().setAttributes(layoutParams);
-        });
-    }
-
-    /**
-     * Utility method to check if device is Amazon Fire TV device
-     * @return {@code true} true if device is Amazon Fire TV device.
-     */
-    public static boolean isAmazonFireTVDevice() {
-        if (sIsAmazonFireTVDevice != null) {
-            return sIsAmazonFireTVDevice;
-        }
-
-        String deviceName = Build.MODEL;
-        String manufacturerName = Build.MANUFACTURER;
-        sIsAmazonFireTVDevice = (deviceName.startsWith("AFT")
-                && "Amazon".equalsIgnoreCase(manufacturerName));
-
-        return sIsAmazonFireTVDevice;
+        DeviceHelpers.disableScreensaver(context);
     }
 
     public static boolean isActivityExists(Intent intent, Context context) {
@@ -1064,29 +806,6 @@ public final class Helpers {
         }
 
         return intent.resolveActivityInfo(context.getPackageManager(), PackageManager.MATCH_DEFAULT_ONLY) != null;
-    }
-
-    /**
-     * Get a MemoryInfo object for the device's current memory status.
-     */
-    public static ActivityManager.MemoryInfo getAvailableMemory(Context ctx) {
-        ActivityManager activityManager = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
-        ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
-        activityManager.getMemoryInfo(memoryInfo);
-        return memoryInfo;
-    }
-
-    /**
-     * Check that the app could be easily uninstalled without root.
-     */
-    public static boolean isUserApp(PackageInfo info) {
-        if (info != null && info.applicationInfo != null) {
-            ApplicationInfo ai = info.applicationInfo;
-            int mask = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
-            return (ai.flags & mask) == 0;
-        }
-
-        return false;
     }
 
     public static boolean nearlyEqual(float a, float b, float epsilon) {
