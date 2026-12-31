@@ -144,8 +144,10 @@ public class AppVersionChecker {
 
         final Uri[] downloadUrls;
 
-        if (mVersionInfo.has("downloadUrlList_" + DeviceHelpers.getPrimaryAbi())) {
-            JSONArray urls = mVersionInfo.getJSONArray("downloadUrlList_" + DeviceHelpers.getPrimaryAbi());
+        String abiKey = findAbiKey(mVersionInfo, DeviceHelpers.getSupportedAbis());
+
+        if (abiKey != null) {
+            JSONArray urls = mVersionInfo.getJSONArray(abiKey);
             downloadUrls = parse(urls);
         } else if (mVersionInfo.has("downloadUrlList")) {
             JSONArray urls = mVersionInfo.getJSONArray("downloadUrlList");
@@ -190,6 +192,59 @@ public class AppVersionChecker {
         }
 
         mListener.onChangelogReceived(false, latestVersionName, latestVersionNumber, changelog, downloadUrls);
+    }
+
+    /**
+     * Picks the "downloadUrlList_ABI" key to use for this device. Order: the primary ABI, then
+     * other supported ABIs of the same family (an x86_64 device that also runs x86 gets the x86
+     * build), then any other supported ABI. Returns null when none is listed, so the default
+     * "downloadUrlList" is used.<br/>
+     * Before, only the primary ABI was tried: x86_64 devices have no "downloadUrlList_x86_64" and got
+     * the default armeabi-v7a build, which fails with INSTALL_FAILED_NO_MATCHING_ABIS where 32-bit ARM
+     * is not supported.
+     */
+    @Nullable
+    static String findAbiKey(JSONObject versionInfo, String[] supportedAbis) {
+        if (versionInfo == null || supportedAbis == null || supportedAbis.length == 0 || supportedAbis[0] == null) {
+            return null;
+        }
+
+        String family = abiFamily(supportedAbis[0]);
+        List<String> ordered = new ArrayList<>();
+
+        for (String abi : supportedAbis) {
+            if (abi != null && abiFamily(abi).equals(family)) {
+                ordered.add(abi);
+            }
+        }
+
+        for (String abi : supportedAbis) {
+            if (abi != null && !ordered.contains(abi)) {
+                ordered.add(abi);
+            }
+        }
+
+        for (String abi : ordered) {
+            if (versionInfo.has("downloadUrlList_" + abi)) {
+                return "downloadUrlList_" + abi;
+            }
+        }
+
+        return null;
+    }
+
+    private static String abiFamily(String abi) {
+        abi = abi.toLowerCase();
+
+        if (abi.startsWith("x86")) {
+            return "x86";
+        } else if (abi.startsWith("arm")) {
+            return "arm";
+        } else if (abi.startsWith("mips")) {
+            return "mips";
+        }
+
+        return abi;
     }
 
     private Uri[] parse(JSONArray urls) {

@@ -233,6 +233,22 @@ public final class DeviceHelpers {
         return primaryAbi;
     }
 
+    /**
+     * All ABIs this device can run, most preferred first (Build.SUPPORTED_ABIS on API 21+).
+     */
+    @SuppressWarnings("deprecation")
+    public static String[] getSupportedAbis() {
+        if (Build.VERSION.SDK_INT >= 21 && Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0) {
+            return Build.SUPPORTED_ABIS;
+        }
+
+        if (Build.CPU_ABI2 != null && !Build.CPU_ABI2.isEmpty() && !Build.CPU_ABI2.equals(Build.CPU_ABI)) {
+            return new String[]{Build.CPU_ABI, Build.CPU_ABI2};
+        }
+
+        return new String[]{Build.CPU_ABI};
+    }
+
     public enum ArchType {
         ARM_V7, ARM_64, X86, X86_64, MIPS, UNKNOWN
     }
