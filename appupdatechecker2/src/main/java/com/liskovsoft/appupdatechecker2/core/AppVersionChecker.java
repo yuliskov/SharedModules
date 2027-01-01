@@ -197,7 +197,7 @@ public class AppVersionChecker {
     /**
      * Picks the "downloadUrlList_ABI" key to use for this device. Order: the primary ABI, then
      * other supported ABIs of the same family (an x86_64 device that also runs x86 gets the x86
-     * build), then any other supported ABI. Returns null when none is listed, so the default
+     * build), then any other supported ABI. Returns null when none is listed with at least one URL, so the default
      * "downloadUrlList" is used.<br/>
      * Before, only the primary ABI was tried: x86_64 devices have no "downloadUrlList_x86_64" and got
      * the default armeabi-v7a build, which fails with INSTALL_FAILED_NO_MATCHING_ABIS where 32-bit ARM
@@ -225,8 +225,11 @@ public class AppVersionChecker {
         }
 
         for (String abi : ordered) {
-            if (versionInfo.has("downloadUrlList_" + abi)) {
-                return "downloadUrlList_" + abi;
+            String key = "downloadUrlList_" + abi;
+            JSONArray urls = versionInfo.optJSONArray(key);
+
+            if (urls != null && urls.length() > 0) {
+                return key;
             }
         }
 
