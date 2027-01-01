@@ -1,6 +1,7 @@
 package com.liskovsoft.sharedutils.okhttp;
 
 import android.os.Build.VERSION;
+import android.os.Build.VERSION_CODES;
 import com.liskovsoft.sharedutils.BuildConfig;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
@@ -263,6 +264,12 @@ final class OkHttpCommons {
         okBuilder.protocols(Collections.singletonList(Protocol.HTTP_1_1));
     }
 
+    /**
+     * Configure a new shared client, including the optional VPN fallback on Android 7.1 and later.
+     *
+     * @param okBuilder fresh builder using the default proxy selector
+     * @return the same builder with the shared network policy applied
+     */
     public static OkHttpClient.Builder setupBuilder(OkHttpClient.Builder okBuilder) {
         //if (VERSION.SDK_INT <= 19) { // add TLS 1.2 on old devices
         //    Security.insertProviderAt(Conscrypt.newProvider(), 1);
@@ -300,6 +307,10 @@ final class OkHttpCommons {
 
         //disableCache(okBuilder);
         debugSetup(okBuilder);
+
+        if (VERSION.SDK_INT >= VERSION_CODES.N_MR1) {
+            VpnProxyFallback.configureVpnProxyFallback(okBuilder);
+        }
 
         return okBuilder;
     }
